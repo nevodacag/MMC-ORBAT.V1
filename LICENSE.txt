@@ -1,0 +1,767 @@
+const COMMAND_CODE = "nevoisfemboy1337";
+const AUTHORIZED_USERS = [
+  "nevo",
+  "dawn",
+  "dalek",
+  "charles",
+  "gort",
+  "kai",
+  "claire"
+];
+let isAdmin = false;
+let activeTab = "ALPHA";
+let hasShownMonthlyReport = false;
+
+// Logistics tracking
+let monthlyStats = {
+  opsJoined: 0,
+  opsLeft: 0,
+  promotedCount: 0,
+  ncoPromotedCount: 0,
+  rankPromotions: {}
+};
+
+// Hierarchy definition bottom-up
+const mmcRanks = [
+  { rank: "[PVT]", points: 0, group: "Enlisted" },
+  { rank: "[PFC]", points: null, req: "Pass BMT", group: "Enlisted" },
+  { rank: "[SPC]", points: 25, group: "Enlisted" },
+  { rank: "[CPL]", points: 50, group: "Enlisted" },
+  { rank: "[SGT]", points: 75, group: "Junior NCO" },
+  { rank: "[SSG]", points: 100, group: "Junior NCO" },
+  { rank: "[SFC]", points: 125, group: "Junior NCO" },
+  { rank: "[MSG]", points: 150, group: "Junior NCO" },
+  { rank: "[1SG]", points: null, req: "Test", group: "NCO", high: true },
+  { rank: "[SGM]", points: 175, group: "NCO", high: true },
+  { rank: "[CSM]", points: 200, group: "NCO", high: true },
+  { rank: "[2LT]", points: 225, group: "NCO", high: true },
+  { rank: "[1LT]", points: 250, group: "NCO", high: true },
+  { rank: "[CPT]", points: 999, group: "CO", high: true },
+  { rank: "[MAJ]", points: 999, group: "CO", high: true },
+  { rank: "[LTC]", points: 999, group: "CO", high: true },
+  { rank: "[COL]", points: 999, group: "CO", high: true },
+  { rank: "[BG]", points: 999, group: "CO", high: true },
+  { rank: "[MG]", points: 999, group: "CO", high: true }
+];
+
+let orbatData = {
+  ALPHA: {
+    title: "ALPHA PLATOON [HI-COM]",
+    leader: "Dawn / Dalek",
+    squads: [{ name: "Command Element", status: "Active", members: [] }]
+  },
+  BRAVO: {
+    title: "BRAVO PLATOON [1st SOC]",
+    leader: "Gort",
+    squads: [
+      { name: "1st Squad", status: "Active", members: [] },
+      { name: "2nd Squad", status: "Active", members: [] }
+    ]
+  },
+  CHARLIE: {
+    title: "CHARLIE PLATOON [RECON]",
+    leader: "Nevo",
+    squads: [
+      { name: "1st Squad", status: "Active", members: [] },
+      { name: "2nd Squad", status: "Active", members: [] },
+      { name: "3rd Squad", status: "Active", members: [] }
+    ]
+  },
+  DELTA: {
+    title: "DELTA PLATOON [GROUND INFANTRY]",
+    leader: "Agent",
+    squads: [
+      { name: "1st Squad", status: "Active", members: [] },
+      { name: "2nd Squad", status: "Active", members: [] },
+      { name: "3rd Squad", status: "Active", members: [] },
+      { name: "4th Squad", status: "Active", members: [] }
+    ]
+  }
+};
+
+// --- AUTHENTICATION ---
+function openLoginModal() {
+  if (isAdmin) {
+    isAdmin = false;
+    render();
+  } else {
+    document.getElementById("command-user").value = "";
+    document.getElementById("command-pass").value = "";
+    document.getElementById("login-modal").classList.remove("hidden");
+    document.getElementById("command-user").focus();
+  }
+}
+
+function closeLoginModal() {
+  document.getElementById("login-modal").classList.add("hidden");
+}
+
+function verifyLogin() {
+  const user = document
+    .getElementById("command-user")
+    .value.trim()
+    .toLowerCase();
+  const pass = document.getElementById("command-pass").value;
+
+  if (!AUTHORIZED_USERS.includes(user)) {
+    alert("UNAUTHORIZED USER IDENTIFICATION.");
+    return;
+  }
+
+  if (pass === COMMAND_CODE) {
+    isAdmin = true;
+    closeLoginModal();
+    render();
+    checkEndOfMonth();
+  } else {
+    alert("INVALID COMMAND KEY");
+  }
+}
+
+// --- STATS & RENDER ---
+function updateStats() {
+  let count = 0;
+  Object.values(orbatData).forEach((p) =>
+    p.squads.forEach((s) => (count += s.members.length))
+  );
+  document.getElementById(
+    "force-strength"
+  ).innerText = `TOTAL OPERATORS: ${count}`;
+}
+
+function render() {
+  updateStats();
+
+  document.getElementById("auth-status").innerText = isAdmin
+    ? "COMMAND ACCESS GRANTED"
+    : "READ-ONLY MODE";
+  document.getElementById("auth-status").style.color = isAdmin
+    ? "var(--gold)"
+    : "var(--text)";
+  document.getElementById("login-btn").innerText = isAdmin
+    ? "LOGOUT"
+    : "COMMAND LOGIN";
+
+  if (isAdmin) {
+    document.getElementById("logistics-btn").classList.remove("hidden");
+  } else {
+    document.getElementById("logistics-btn").classList.add("hidden");
+    document.getElementById("logistics-panel").classList.remove("open");
+  }
+
+  const tabs = document.getElementById("platoon-tabs");
+  tabs.innerHTML = "";
+  Object.keys(orbatData).forEach((key) => {
+    const btn = document.createElement("button");
+    btn.className = `tab-btn ${activeTab === key ? "active" : ""}`;
+    btn.innerText = key;
+    btn.onclick = () => {
+      activeTab = key;
+      render();
+    };
+    tabs.appendChild(btn);
+  });
+
+  const header = document.getElementById("platoon-header-area");
+  header.innerHTML = `
+    <h2 class="platoon-header">${orbatData[activeTab].title}</h2>
+    <div class="leader-banner">PLATOON LEADER: ${orbatData[activeTab].leader}</div>
+  `;
+
+  const controls = document.getElementById("platoon-controls");
+  controls.innerHTML = isAdmin
+    ? `<button class="admin-action-btn" onclick="openAddSquadModal()">+ DEPLOY NEW SQUAD</button>`
+    : "";
+
+  const display = document.getElementById("orbat-display");
+  display.innerHTML = "";
+
+  orbatData[activeTab].squads.forEach((squad, sIdx) => {
+    const block = document.createElement("div");
+    block.className = "squad-block";
+
+    if (squad.status === "Inactive") {
+      block.style.opacity = "0.5";
+    }
+
+    if (isAdmin) {
+      block.ondragover = (e) => {
+        e.preventDefault();
+        block.classList.add("drag-over");
+      };
+      block.ondragleave = (e) => block.classList.remove("drag-over");
+      block.ondrop = (e) => drop(e, activeTab, sIdx, block);
+    }
+
+    const isFull = squad.members.length >= 5;
+    const addOpBtn =
+      isAdmin && !isFull
+        ? `<button class="btn-sm" style="flex:0;" onclick="addMember(${sIdx})">+ ADD OP</button>`
+        : "";
+    const editSquadBtn = isAdmin
+      ? `<button class="btn-sm" style="flex:0; margin-right: 5px;" onclick="openEditSquadModal(${sIdx})">EDIT</button>`
+      : "";
+    const capacityColor = isFull ? "#ff4444" : "#aaa";
+    const statusText =
+      squad.status === "Inactive"
+        ? ` <span style="color:#ff4444">[INACTIVE]</span>`
+        : "";
+
+    block.innerHTML = `
+      <div class="squad-title">
+        <span>${squad.name}${statusText} <span style="color:${capacityColor}; font-family:'Roboto Mono';">(${squad.members.length}/5)</span></span>
+        <div class="squad-actions">${editSquadBtn}${addOpBtn}</div>
+      </div>
+      <div class="member-grid"></div>
+    `;
+    display.appendChild(block);
+
+    const grid = block.querySelector(".member-grid");
+    squad.members.forEach((m, mIdx) => {
+      const card = document.createElement("div");
+      card.className = "member-card";
+
+      if (isAdmin) {
+        card.draggable = true;
+        card.ondragstart = (e) => dragStart(e, activeTab, sIdx, mIdx);
+        card.ondragend = (e) => e.target.classList.remove("dragging");
+        card.ondrop = (e) => dropOnMember(e, activeTab, sIdx, mIdx, card);
+        card.ondragover = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          card.classList.add("drag-over-card");
+        };
+        card.ondragleave = (e) => {
+          e.stopPropagation();
+          card.classList.remove("drag-over-card");
+        };
+      } else {
+        card.classList.add("viewable");
+        card.onclick = () => openViewModal(activeTab, sIdx, mIdx);
+      }
+
+      // Check if this operator's nickname matches the Platoon Leader's name
+      const isPlatoonLeader = orbatData[activeTab].leader
+        .toLowerCase()
+        .includes(m.nick.toLowerCase());
+      const leaderIcon = isPlatoonLeader
+        ? `<span style="color: var(--gold); margin-left: 5px; text-shadow: 0 0 5px var(--gold);" title="Platoon Leader">★</span>`
+        : "";
+
+      const status = m.status || "Active";
+      const statusClass = `status-${status.toLowerCase()}`;
+      const eventsHtml =
+        m.events !== undefined
+          ? `<span><strong>EVENTS:</strong> ${m.events}</span>`
+          : "";
+
+      card.innerHTML = `
+        <div class="status-badge ${statusClass}">${status}</div>
+        <div class="rank">${m.rank}</div>
+        <div class="nick">${m.nick} ${leaderIcon}</div>
+        <div class="details">
+          <span><strong>CS:</strong> ${m.cs}</span>
+          <span><strong>PTS:</strong> ${m.pts}</span>
+          ${eventsHtml}
+        </div>
+        ${
+          isAdmin
+            ? `
+          <div class="card-actions">
+            <button class="btn-sm" onclick="initiateEdit('${activeTab}', ${sIdx}, ${mIdx})">EDIT</button>
+            <button class="btn-sm delete" onclick="promptRemove('${activeTab}', ${sIdx}, ${mIdx})">DEL</button>
+          </div>
+        `
+            : ""
+        }
+      `;
+      grid.appendChild(card);
+    });
+  });
+}
+
+// --- MODALS & DATA MANAGEMENT ---
+function openAddSquadModal() {
+  document.getElementById("new-squad-name").value = "";
+  document.getElementById("add-squad-modal").classList.remove("hidden");
+  document.getElementById("new-squad-name").focus();
+}
+
+function closeAddSquadModal() {
+  document.getElementById("add-squad-modal").classList.add("hidden");
+}
+
+function confirmAddSquad() {
+  const name = document.getElementById("new-squad-name").value.trim();
+  if (name) {
+    orbatData[activeTab].squads.push({
+      name: name,
+      status: "Active",
+      members: []
+    });
+    closeAddSquadModal();
+    render();
+  }
+}
+
+let editSquadIdx = null;
+function openEditSquadModal(sIdx) {
+  editSquadIdx = sIdx;
+  const squad = orbatData[activeTab].squads[sIdx];
+  document.getElementById("edit-squad-name").value = squad.name;
+  document.getElementById("edit-squad-status").value = squad.status || "Active";
+  document.getElementById("edit-squad-modal").classList.remove("hidden");
+}
+
+function closeEditSquadModal() {
+  document.getElementById("edit-squad-modal").classList.add("hidden");
+  editSquadIdx = null;
+}
+
+function saveSquad() {
+  const name = document.getElementById("edit-squad-name").value.trim();
+  const status = document.getElementById("edit-squad-status").value;
+  if (name && editSquadIdx !== null) {
+    orbatData[activeTab].squads[editSquadIdx].name = name;
+    orbatData[activeTab].squads[editSquadIdx].status = status;
+    closeEditSquadModal();
+    render();
+  }
+}
+
+function addMember(sIdx) {
+  if (orbatData[activeTab].squads[sIdx].members.length >= 5) {
+    alert("Squad is already at maximum capacity (5).");
+    return;
+  }
+  orbatData[activeTab].squads[sIdx].members.push({
+    cs: "TBD",
+    nick: "New Op",
+    rank: "[PVT]",
+    pts: "0",
+    status: "Active",
+    roblox: "N/A",
+    discord: "N/A"
+  });
+  monthlyStats.opsJoined++;
+  render();
+}
+
+let deleteContext = null;
+function promptRemove(platoon, sIdx, mIdx) {
+  deleteContext = { platoon, sIdx, mIdx };
+  document.getElementById("delete-modal").classList.remove("hidden");
+}
+
+function confirmRemove() {
+  if (deleteContext) {
+    orbatData[deleteContext.platoon].squads[deleteContext.sIdx].members.splice(
+      deleteContext.mIdx,
+      1
+    );
+    monthlyStats.opsLeft++;
+    deleteContext = null;
+    document.getElementById("delete-modal").classList.add("hidden");
+    render();
+  }
+}
+
+function cancelRemove() {
+  deleteContext = null;
+  document.getElementById("delete-modal").classList.add("hidden");
+}
+
+// --- DRAG AND DROP MECHANICS ---
+let dragContext = null;
+function dragStart(e, platoon, sIdx, mIdx) {
+  dragContext = { platoon, sIdx, mIdx };
+  setTimeout(() => e.target.classList.add("dragging"), 0);
+}
+
+// Drops into the general squad area (appends to end)
+function drop(e, targetPlatoon, targetSIdx, block) {
+  e.preventDefault();
+  block.classList.remove("drag-over");
+  if (!dragContext) return;
+  const targetSquad = orbatData[targetPlatoon].squads[targetSIdx];
+  const sourceSquad = orbatData[dragContext.platoon].squads[dragContext.sIdx];
+
+  if (targetPlatoon === dragContext.platoon && targetSIdx === dragContext.sIdx)
+    return;
+  if (targetSquad.members.length >= 5) {
+    alert("Cannot move operator. Target squad is full (Max 5).");
+    dragContext = null;
+    return;
+  }
+
+  const memberData = sourceSquad.members.splice(dragContext.mIdx, 1)[0];
+  targetSquad.members.push(memberData);
+  dragContext = null;
+  render();
+}
+
+// Drops directly onto a member card (Swaps them if in same squad)
+function dropOnMember(e, targetPlatoon, targetSIdx, targetMIdx, cardElement) {
+  e.preventDefault();
+  e.stopPropagation(); // Prevents the parent squad block from triggering
+  cardElement.classList.remove("drag-over-card");
+  if (!dragContext) return;
+
+  const sourceSquad = orbatData[dragContext.platoon].squads[dragContext.sIdx];
+  const targetSquad = orbatData[targetPlatoon].squads[targetSIdx];
+
+  if (
+    dragContext.platoon === targetPlatoon &&
+    dragContext.sIdx === targetSIdx &&
+    dragContext.mIdx === targetMIdx
+  ) {
+    dragContext = null;
+    return;
+  }
+
+  const draggedMember = sourceSquad.members[dragContext.mIdx];
+  const targetMember = targetSquad.members[targetMIdx];
+
+  // Direct Exchange Logic if in the same squad
+  if (
+    dragContext.platoon === targetPlatoon &&
+    dragContext.sIdx === targetSIdx
+  ) {
+    // Swap Callsigns so they represent the slot properly
+    let tempCs = draggedMember.cs;
+    draggedMember.cs = targetMember.cs;
+    targetMember.cs = tempCs;
+
+    // Swap positions in the array
+    sourceSquad.members[dragContext.mIdx] = targetMember;
+    targetSquad.members[targetMIdx] = draggedMember;
+  } else {
+    // If different squad, act as an insert
+    if (targetSquad.members.length >= 5) {
+      alert(
+        "Target squad is full. Direct operator exchange is only allowed within the same squad."
+      );
+      dragContext = null;
+      return;
+    }
+    sourceSquad.members.splice(dragContext.mIdx, 1);
+    targetSquad.members.splice(targetMIdx, 0, draggedMember);
+  }
+
+  dragContext = null;
+  render();
+}
+
+// --- READ ONLY VIEW MODAL ---
+function openViewModal(platoon, sIdx, mIdx) {
+  const m = orbatData[platoon].squads[sIdx].members[mIdx];
+
+  document.getElementById("view-rank").innerText = m.rank;
+  document.getElementById("view-nick").innerText = m.nick;
+  document.getElementById("view-cs").innerText = m.cs;
+  document.getElementById("view-status").innerText = m.status || "Active";
+  document.getElementById("view-roblox").innerText =
+    m.roblox && m.roblox !== "" ? m.roblox : "N/A";
+  document.getElementById("view-discord").innerText =
+    m.discord && m.discord !== "" ? m.discord : "N/A";
+
+  const rankObj = mmcRanks.find((r) => r.rank === m.rank);
+  const eventsRow = document.getElementById("view-events-row");
+  if (rankObj && rankObj.high) {
+    document.getElementById("view-events").innerText = m.events || "0";
+    eventsRow.classList.remove("hidden");
+  } else {
+    eventsRow.classList.add("hidden");
+  }
+
+  document.getElementById("view-modal").classList.remove("hidden");
+}
+
+// --- EDIT MODAL LOGIC & PROMOTIONS ---
+let editContext = null;
+
+function populateRankDropdown() {
+  const drop = document.getElementById("edit-rank");
+  drop.innerHTML = "";
+
+  let currentGroup = "";
+  let optGroup = null;
+
+  mmcRanks.forEach((r) => {
+    if (r.group !== currentGroup) {
+      if (optGroup) drop.appendChild(optGroup);
+      optGroup = document.createElement("optgroup");
+      optGroup.label = r.group;
+      currentGroup = r.group;
+    }
+    const opt = document.createElement("option");
+    opt.value = r.rank;
+    // Omit points text for COs completely
+    opt.text =
+      r.group === "CO"
+        ? r.rank
+        : `${r.rank} (${r.points === null ? r.req : r.points + " pts"})`;
+    optGroup.appendChild(opt);
+  });
+  if (optGroup) drop.appendChild(optGroup);
+}
+
+function initiateEdit(platoon, sIdx, mIdx) {
+  editContext = { platoon, sIdx, mIdx };
+  const m = orbatData[platoon].squads[sIdx].members[mIdx];
+
+  document.getElementById("edit-cs").value = m.cs;
+  document.getElementById("edit-nick").value = m.nick;
+  document.getElementById("edit-roblox").value = m.roblox || "";
+  document.getElementById("edit-discord").value = m.discord || "";
+
+  populateRankDropdown();
+  document.getElementById("edit-rank").value = m.rank;
+  document.getElementById("edit-pts").value = m.pts;
+  document.getElementById("edit-status").value = m.status || "Active";
+
+  const rankObj = mmcRanks.find((r) => r.rank === m.rank);
+  const eventsGroup = document.getElementById("edit-events-group");
+
+  if (rankObj && rankObj.high) {
+    eventsGroup.classList.remove("hidden");
+    document.getElementById("edit-events").value = m.events || 0;
+  } else {
+    eventsGroup.classList.add("hidden");
+  }
+
+  const pDrop = document.getElementById("edit-platoon-drop");
+  pDrop.innerHTML = "";
+  Object.keys(orbatData).forEach((p) => {
+    pDrop.innerHTML += `<option value="${p}" ${
+      p === platoon ? "selected" : ""
+    }>${p}</option>`;
+  });
+  updateEditSquadDrop(platoon, sIdx);
+
+  checkPromotion();
+  document.getElementById("edit-modal").classList.remove("hidden");
+}
+
+function checkPromotion() {
+  const rankVal = document.getElementById("edit-rank").value;
+  const ptsVal = parseInt(document.getElementById("edit-pts").value) || 0;
+  const signalDiv = document.getElementById("promotion-signal");
+
+  const currentIndex = mmcRanks.findIndex((r) => r.rank === rankVal);
+  if (currentIndex !== -1 && currentIndex < mmcRanks.length - 1) {
+    const nextRank = mmcRanks[currentIndex + 1];
+    if (nextRank.group === "CO") {
+      signalDiv.classList.add("hidden"); // COs are handpicked
+      return;
+    }
+
+    if (nextRank.points !== null && ptsVal >= nextRank.points) {
+      signalDiv.innerText = `[!] Ready for Promotion to ${nextRank.rank}`;
+      signalDiv.classList.remove("hidden");
+    } else if (
+      nextRank.points === null &&
+      ptsVal >= (mmcRanks[currentIndex].points || 0) + 25
+    ) {
+      signalDiv.innerText = `[!] Eligible for ${nextRank.rank} evaluation`;
+      signalDiv.classList.remove("hidden");
+    } else {
+      signalDiv.classList.add("hidden");
+    }
+  } else {
+    signalDiv.classList.add("hidden");
+  }
+}
+
+function updateEditSquadDrop(forcePlatoon = null, forceSIdx = null) {
+  const pDrop = document.getElementById("edit-platoon-drop").value;
+  const platoon = forcePlatoon || pDrop;
+  const sDrop = document.getElementById("edit-squad-drop");
+  sDrop.innerHTML = "";
+  orbatData[platoon].squads.forEach((sq, i) => {
+    const isSelected = forceSIdx !== null && forceSIdx === i ? "selected" : "";
+    sDrop.innerHTML += `<option value="${i}" ${isSelected}>${sq.name}</option>`;
+  });
+}
+
+function saveMember() {
+  const sourceSquad = orbatData[editContext.platoon].squads[editContext.sIdx];
+  let m = sourceSquad.members[editContext.mIdx];
+
+  const newRank = document.getElementById("edit-rank").value;
+
+  // Logistics tracking for promotions
+  if (m.rank !== newRank) {
+    const oldIdx = mmcRanks.findIndex((r) => r.rank === m.rank);
+    const newIdx = mmcRanks.findIndex((r) => r.rank === newRank);
+    if (newIdx > oldIdx) {
+      monthlyStats.promotedCount++;
+      monthlyStats.rankPromotions[newRank] =
+        (monthlyStats.rankPromotions[newRank] || 0) + 1;
+
+      const newRankObj = mmcRanks[newIdx];
+      if (newRankObj.group === "NCO" || newRankObj.group === "Junior NCO") {
+        monthlyStats.ncoPromotedCount++;
+      }
+    }
+  }
+
+  m.cs = document.getElementById("edit-cs").value;
+  m.nick = document.getElementById("edit-nick").value;
+  m.roblox = document.getElementById("edit-roblox").value;
+  m.discord = document.getElementById("edit-discord").value;
+  m.rank = newRank;
+  m.pts = document.getElementById("edit-pts").value;
+  m.status = document.getElementById("edit-status").value;
+
+  const eventsGroup = document.getElementById("edit-events-group");
+  if (!eventsGroup.classList.contains("hidden")) {
+    m.events = parseInt(document.getElementById("edit-events").value) || 0;
+  }
+
+  const newPlatoon = document.getElementById("edit-platoon-drop").value;
+  const newSIdx = parseInt(document.getElementById("edit-squad-drop").value);
+
+  if (newPlatoon !== editContext.platoon || newSIdx !== editContext.sIdx) {
+    const targetSquad = orbatData[newPlatoon].squads[newSIdx];
+    if (targetSquad.members.length >= 5) {
+      alert(
+        "Changes saved, but could not transfer operator: Target assignment is full (Max 5)."
+      );
+    } else {
+      const transferredMember = sourceSquad.members.splice(
+        editContext.mIdx,
+        1
+      )[0];
+      targetSquad.members.push(transferredMember);
+      activeTab = newPlatoon;
+    }
+  }
+
+  document.getElementById("edit-modal").classList.add("hidden");
+  render();
+  updateLogisticsData();
+}
+
+// --- LOGISTICS REPORT ---
+function toggleLogistics() {
+  document.getElementById("logistics-panel").classList.toggle("open");
+  updateLogisticsData();
+}
+
+function updateLogisticsData() {
+  let highestEvents = 0;
+  let topHost = "N/A";
+  let totalEvents = 0;
+
+  Object.values(orbatData).forEach((p) => {
+    p.squads.forEach((s) => {
+      s.members.forEach((m) => {
+        if (m.events) {
+          totalEvents += parseInt(m.events);
+          if (m.events > highestEvents) {
+            highestEvents = m.events;
+            topHost = `${m.cs} ${m.nick}`;
+          }
+        }
+      });
+    });
+  });
+
+  let mainRank = "None";
+  let maxCount = 0;
+  for (let r in monthlyStats.rankPromotions) {
+    if (monthlyStats.rankPromotions[r] > maxCount) {
+      maxCount = monthlyStats.rankPromotions[r];
+      mainRank = r;
+    }
+  }
+
+  document.getElementById("log-most-hosted").innerText =
+    highestEvents > 0 ? `${topHost} (${highestEvents})` : "N/A";
+  document.getElementById("log-total-events").innerText = totalEvents;
+  document.getElementById("log-joined").innerText = monthlyStats.opsJoined;
+  document.getElementById("log-left").innerText = monthlyStats.opsLeft;
+  document.getElementById("log-promoted").innerText =
+    monthlyStats.promotedCount;
+  document.getElementById("log-main-rank").innerText = mainRank;
+  document.getElementById("log-nco-promoted").innerText =
+    monthlyStats.ncoPromotedCount;
+}
+
+function checkEndOfMonth() {
+  const d = new Date();
+  const isEndOfMonth =
+    d.getDate() === new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+
+  if (isAdmin && isEndOfMonth && !hasShownMonthlyReport) {
+    toggleLogistics();
+    hasShownMonthlyReport = true;
+  }
+}
+
+// --- LOGISTICS RESET & SIGNATURE ---
+function initiateReset() {
+  const d = new Date();
+  const isEndOfMonth =
+    d.getDate() === new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+
+  document.getElementById("reset-signature-input").value = "";
+  document.getElementById("signed-display").classList.add("hidden");
+  document.getElementById("reset-signature-input").classList.remove("hidden");
+  document.getElementById("btn-confirm-reset").classList.remove("hidden");
+
+  if (!isEndOfMonth) {
+    document.getElementById("early-reset-warning").classList.remove("hidden");
+  } else {
+    document.getElementById("early-reset-warning").classList.add("hidden");
+  }
+
+  document.getElementById("reset-modal").classList.remove("hidden");
+}
+
+function closeResetModal() {
+  document.getElementById("reset-modal").classList.add("hidden");
+}
+
+function confirmReset() {
+  const sig = document.getElementById("reset-signature-input").value.trim();
+  if (!sig) {
+    alert("Digital Signature is required to authorize purge.");
+    return;
+  }
+
+  // Display signature effect
+  document.getElementById("reset-signature-input").classList.add("hidden");
+  const display = document.getElementById("signed-display");
+  display.innerText = sig;
+  display.classList.remove("hidden");
+  document.getElementById("btn-confirm-reset").classList.add("hidden");
+
+  // Wipe Data after 1.5 seconds so they can see the signature
+  setTimeout(() => {
+    monthlyStats = {
+      opsJoined: 0,
+      opsLeft: 0,
+      promotedCount: 0,
+      ncoPromotedCount: 0,
+      rankPromotions: {}
+    };
+
+    // Clear hosted events across ORBAT
+    Object.values(orbatData).forEach((p) => {
+      p.squads.forEach((s) => {
+        s.members.forEach((m) => {
+          if (m.events !== undefined) m.events = 0;
+        });
+      });
+    });
+
+    updateLogisticsData();
+    render();
+    closeResetModal();
+  }, 1500);
+}
+
+// Initial Boot
+render();
